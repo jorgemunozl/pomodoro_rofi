@@ -58,13 +58,14 @@ _FALSE_VALUES = {"0", "false", "off", "no", "disabled"}
 def commands_enabled(flag_path: Path | None = None) -> bool:
     """Return whether event commands are currently enabled.
 
-    Missing or unreadable flag file counts as enabled.
+    Missing or unreadable flag file counts as disabled, so preset commands
+    stay off until explicitly turned on with ``pomodoro commands on``.
     """
     path = flag_path or COMMANDS_FLAG_FILE
     try:
         raw = path.read_text().strip().lower()
     except (FileNotFoundError, OSError):
-        return True
+        return False
     return raw not in _FALSE_VALUES
 
 
