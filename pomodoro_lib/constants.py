@@ -503,6 +503,7 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
         str(ARC_ENERGYZING),
         "one hour morning, at cec, from seven to eigth",
         silence_secs=15,
+        continuous_audio=True
     ),
     "morning_bus_spring_thinker": StartupPreset(
         [
@@ -553,8 +554,7 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
     "afternoon_bus_spring_thinker": StartupPreset(
         [
             ([9, 4], ("leaving uni", "bus task")),
-            ([5, 1], ("chess", "phase")),
-            ([20, 3], ("read", "phase")),
+            ([26, 3], ("read", "phase")),
             ([12, 4], ("walk to home", "home arrive protocol")),
         ],
         str(ARC_SOUNDTRACK),
@@ -565,10 +565,10 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
             ([10, 1], ("greet", "phase")),
             ([10, 1], ("science", "phase")),
             ([8, 5], ("special", "phase")),
-            ([22, 2], ("personal task", "goodbye"), (open_chess, EVENT_POMODORO_BEGIN)),
+            ([22, 2], ("personal task", "goodbye")),
         ],
         str(None),
-        "Monday and thursday call to Jeff",
+        "Monday and tuesday call to Jeff",
     ),
     "sunday_task_spring_thinker": StartupPreset(
         [

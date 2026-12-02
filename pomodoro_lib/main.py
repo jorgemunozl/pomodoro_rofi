@@ -21,6 +21,7 @@ from pomodoro_lib.constants import (
     ARC_ENERGYZING_PAST,
     ARC_SILENCE_SECONDS,
     ARC_SOUNDTRACK,
+    ARC_SOUNDTRACKS_PAST,
     BACK_LABEL,
     BELL_30_FILE,
     BELL_30_PLAYED,
@@ -1763,6 +1764,7 @@ def _start_preset_session(
     # (polybar status, pomodoro next) rebuild the same preset-aware runner.
     state = PomodoroState.load(STATE_FILE)
     state.commands = preset_runner._commands
+    state.preset = preset_name
     if preset.switches:
         state.arc_switches = preset.switches
     state.save(STATE_FILE)
@@ -2028,6 +2030,10 @@ Commands:
     pomodoro toggle                 Pause/resume current session
     pomodoro stop                   Stop current session
     pomodoro next                   Skip to the next phase
+    pomodoro button                 Polybar feed (tail): shows ⚡ while the
+                                    running preset's phase has a command
+    pomodoro run-current            Run the running preset's current phase
+                                    command (the ⚡ button's click action)
     pomodoro --toggle-sound         Toggle music without changing the timer
                                     (--toogle-sound is also accepted)
     pomodoro log                    Show today's command log
@@ -2189,6 +2195,56 @@ def _handle_toggle_sound() -> None:
         sys.exit(1)
 
 
+PRESET_BUTTON_ICON = "⚡"
+
+
+def _current_preset_command() -> str | None:
+    """Return the command of the running preset's current schedule entry.
+
+    None when no startup preset is running, or the current entry has no
+    command attached (the optional third item of a ScheduleEntry).
+    """
+    if not STATE_FILE.exists():
+        return None
+    state = PomodoroState.load(STATE_FILE)
+    preset = STARTUP_PRESETS.get(state.preset)
+    if preset is None:
+        return None
+    # Breaks: `current` was already bumped to the next session. Work and
+    # the final reflect still point at the entry being worked on.
+    idx = state.current - (2 if state.phase == "break" else 1)
+    if not 0 <= idx < len(preset.schedule):
+        return None
+    entry = preset.schedule[idx]
+    if len(entry) < 3 or entry[2] is None:
+        return None
+    command = entry[2][0]
+    return command if command and command.strip() else None
+
+
+def _button_line() -> str:
+    """Polybar button text: an icon while the current preset entry has a command."""
+    return PRESET_BUTTON_ICON if _current_preset_command() else ""
+
+
+def _handle_run_current() -> None:
+    """Run the current preset schedule entry's command (fire and forget).
+
+    A manual click, so it runs even when event commands are disabled.
+    """
+    command = _current_preset_command()
+    if command is None:
+        print("No startup preset command for the current phase.", file=sys.stderr)
+        sys.exit(1)
+    subprocess.Popen(
+        command,
+        shell=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
 def _run_subcommand(args: list[str]) -> None:
     """Handle polybar subcommands: status, toggle, stop, next, start."""
     cmd = args[0] if args else ""
@@ -2208,6 +2264,18 @@ def _run_subcommand(args: list[str]) -> None:
             except Exception:
                 print("", flush=True)
             time.sleep(1)
+    elif cmd == "button":
+        # Long-lived polybar feed (`tail = true`) for the run-current button
+        while True:
+            try:
+                print(_button_line(), flush=True)
+            except BrokenPipeError:
+                return
+            except Exception:
+                print("", flush=True)
+            time.sleep(1)
+    elif cmd == "run-current":
+        _handle_run_current()
     elif cmd == "toggle":
         ctrl.toggle()
     elif cmd == "stop":
@@ -2285,18 +2353,37 @@ def _music_choices() -> list[tuple[str, dict]]:
             },
         ),
         (
-            "music-ost",
-            {"video": str(PAST_ARC_FILE), "arc_mode": True},
+            "past-arc-ost",
+            {
+                "video": str(ARC_SOUNDTRACKS_PAST),
+                "arc_mode": True,
+                "silence_secs": ARC_SILENCE_SECONDS,
+            },
         ),
         (
-            "music-ost-energyzed",
+            "past-arc-ost-energyzed",
             {
                 "video": str(ARC_ENERGYZING_PAST),
                 "arc_mode": True,
                 "silence_secs": 30,
             },
         ),
+        (
+            "music-ost",
+            {
+                "video": str(PAST_ARC_FILE),
+                "arc_mode": True,
+                "silence_secs": 240,  # 4 min gaps
+            },
+        ),
     ]
+    # Same ~/Videos/music tracks, just shorter gaps
+    choices.append(
+        (
+            "music-ost-energyzed",
+            {"video": str(PAST_ARC_FILE), "arc_mode": True, "silence_secs": 25},
+        )
+    )
     # The noon ritual's soundtrack, with the preset's own silence gap
     noon = STARTUP_PRESETS.get("noon_ritual_spring_thinker")
     if noon is not None and noon.start_dir:

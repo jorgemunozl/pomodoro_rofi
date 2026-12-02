@@ -119,6 +119,22 @@ click-right = pomodoro stop
 click-middle = urxvt -e pomodoro
 ```
 
+### Run-current button
+
+While a startup preset is running, `pomodoro button` shows ⚡ whenever the
+current schedule entry has a command attached (the optional third item, e.g.
+`(open_chess, EVENT_POMODORO_BEGIN)`). Clicking it runs `pomodoro run-current`,
+which runs that command right away. It runs even if event commands are turned
+off, because you clicked it yourself.
+
+```ini
+[module/pomodoro-run]
+type = custom/script
+tail = true
+exec = pomodoro button
+click-left = pomodoro run-current
+```
+
 ---
 
 ## Project Structure
