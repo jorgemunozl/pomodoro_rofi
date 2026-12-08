@@ -17,6 +17,7 @@ from pomodoro_lib.commands import (
 )
 from pomodoro_lib.config import CHAINS, EVENT_COMMANDS, STARTUP_PRESETS
 from pomodoro_lib.constants import (
+    ARC_DIR_SEP,
     ARC_ENERGYZING,
     ARC_ENERGYZING_PAST,
     ARC_SILENCE_SECONDS,
@@ -1701,6 +1702,7 @@ def _start_preset_session(
     cliamp_mode = False
     continuous_audio = preset.continuous_audio
     start_path = Path(preset.start_dir) if preset.start_dir else None
+    multi_dirs = bool(preset.start_dir) and ARC_DIR_SEP in preset.start_dir
 
     if preset.start_dir == CLIAMP_PLAYLIST:
         # CLIAMP lofi radio, played straight through all phases
@@ -1710,7 +1712,7 @@ def _start_preset_session(
         continuous_audio = True
         silence_secs = 0
         warm_up_secs = 0
-    elif start_path is not None and start_path.is_dir():
+    elif multi_dirs or (start_path is not None and start_path.is_dir()):
         arc_mode = True
         audio_only = True
         silence_secs = preset.silence_secs
@@ -2392,7 +2394,8 @@ def _music_choices() -> list[tuple[str, dict]]:
                 "noon-ritual",
                 {
                     "video": noon.start_dir,
-                    "arc_mode": Path(noon.start_dir).is_dir(),
+                    "arc_mode": ARC_DIR_SEP in noon.start_dir
+                    or Path(noon.start_dir).is_dir(),
                     "audio_only": True,
                     "silence_secs": noon.silence_secs,
                 },

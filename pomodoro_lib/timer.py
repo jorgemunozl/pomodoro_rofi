@@ -11,6 +11,7 @@ from pathlib import Path
 from pomodoro_lib.commands import CommandRunner
 from pomodoro_lib.constants import (
     ARC_SILENCE_SECONDS,
+    ARC_DIR_SEP,
     ARC_SOUNDTRACK,
     BELL_30_PLAYED,
     BELL_BEGIN_PLAYED,
@@ -72,21 +73,23 @@ def ensure_silence_mp3(silence_secs: int = ARC_SILENCE_SECONDS) -> Path:
 
 
 def build_arc_playlist(
-    directory: Path = ARC_SOUNDTRACK, silence_secs: int = ARC_SILENCE_SECONDS
+    directory: Path | str = ARC_SOUNDTRACK, silence_secs: int = ARC_SILENCE_SECONDS
 ) -> Path | None:
     """Build a shuffled playlist of arc tracks interleaved with silence.
 
-    Returns a temporary playlist file path, or None if no tracks found.
+    ``directory`` may hold several dirs joined with ``ARC_DIR_SEP``; their
+    tracks are mixed into one shuffled playlist. Returns a temporary
+    playlist file path, or None if no tracks found.
     """
     import random
     import tempfile
 
-    if not directory.is_dir():
-        return None
-
+    dirs = [Path(d) for d in str(directory).split(ARC_DIR_SEP) if d]
     tracks = sorted(
         f
-        for f in directory.iterdir()
+        for d in dirs
+        if d.is_dir()
+        for f in d.iterdir()
         if f.suffix.lower()
         in (".mp3", ".m4a", ".ogg", ".flac", ".wav", ".opus", ".aac")
     )

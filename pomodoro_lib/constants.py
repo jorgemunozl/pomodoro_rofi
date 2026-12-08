@@ -36,9 +36,18 @@ PUSH_UPS_FILE = SOUNDS_DIR / "push_ups.mp3"
 
 ARC_SOUNDTRACK = Path.home() / "Videos" / "current-arc"
 ARC_ENERGYZING = ARC_SOUNDTRACK / "energyzing"  # energized subset
+ARC_SADNESS = ARC_SOUNDTRACK / "sadness-medium"  # current-arc sadness subset
 ARC_CLEANING = Path.home() / "Videos" / "workout" / "rollouts" / "cleaning"
 ARC_SILENCE_SECONDS = 240  # seconds of silence between arc tracks
 ARC_STARTUP = 10  # shorter silence for the startup preset
+
+
+ARC_DIR_SEP = ":"  # separates several music dirs in one ``start_dir`` string
+
+
+def arc_dirs(*dirs: Path | str) -> str:
+    """Join several music dirs into one ``start_dir`` (mixed in one playlist)."""
+    return ARC_DIR_SEP.join(str(d) for d in dirs)
 
 
 @dataclass
@@ -500,7 +509,7 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
                 ("third morning work", "nets phase"),
             ),
         ],
-        str(ARC_ENERGYZING),
+        arc_dirs(ARC_ENERGYZING, ARC_ENERGYZING_PAST),
         "one hour morning, at cec, from seven to eigth",
         silence_secs=15,
         continuous_audio=True
@@ -546,7 +555,7 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
                 (open_personal, EVENT_BREAK_DONE),
             ),
         ],
-        str(ARC_ENERGYZING_PAST),
+        arc_dirs(ARC_ENERGYZING, ARC_ENERGYZING_PAST),
         "after nap, pray already did it,1:05 to 2",
         silence_secs=15,
         continuous_audio=True,
@@ -580,19 +589,19 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
     "night_fast_ritual_spring_thinker": StartupPreset(
         [
             (
-                [8, 1],
+                [8, 0],
                 ("journal work", "phase"),
                 (open_journal_work, EVENT_POMODORO_BEGIN),
             ),
-            ([7, 1], ("journal day", "phase"), (open_week, EVENT_POMODORO_BEGIN)),
-            ([8, 1], ("reflect a note", "phase"), (reflect, EVENT_POMODORO_BEGIN)),
+            ([8, 0], ("journal day", "phase"), (open_week, EVENT_POMODORO_BEGIN)),
+            ([8, 0], ("reflect a note", "phase"), (reflect, EVENT_POMODORO_BEGIN)),
             (
                 [1, 0],
                 ("going to sleep", ""),
                 (f"sleep 80;{turn_off_command}", "pomodoro_done"),
             ),
         ],
-        str(ARC_SADNESS_PAST),
+        arc_dirs(ARC_SADNESS, ARC_SADNESS_PAST),
         "30 min, fast version of night ritual",
         silence_secs=15,
         continuous_audio=True,
@@ -628,7 +637,7 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
                 (f"{ligth_nets} & sleep 120; {turn_off_command}", "pomodoro_done"),
             ),
         ],  # 87
-        str(ARC_SADNESS_PAST),
+        arc_dirs(ARC_SADNESS, ARC_SADNESS_PAST),
         "spring night begin at eight",
         silence_secs=15,
         continuous_audio=True,
