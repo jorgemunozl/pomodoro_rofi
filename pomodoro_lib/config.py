@@ -32,10 +32,6 @@ CHAINS: dict[str, Chain] = {
         ],
         description="morning default",
     ),
-    "cleaning_full": Chain(
-        steps=["cleaning", "mine_2025_II.webm"],
-        description="if you make this chain the house cleaning by itself",
-    ),
     "noon": Chain(
         steps=[
             "noon_after_eat",

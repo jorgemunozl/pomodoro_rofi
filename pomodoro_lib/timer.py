@@ -12,6 +12,7 @@ from pomodoro_lib.commands import CommandRunner
 from pomodoro_lib.constants import (
     ARC_SILENCE_SECONDS,
     ARC_DIR_SEP,
+    AUTO_SILENCE_TAIL_SECS,
     ARC_SOUNDTRACK,
     BELL_30_PLAYED,
     BELL_BEGIN_PLAYED,
@@ -72,6 +73,108 @@ def ensure_silence_mp3(silence_secs: int = ARC_SILENCE_SECONDS) -> Path:
     return path
 
 
+ARC_AUDIO_EXTS = (".mp3", ".m4a", ".ogg", ".flac", ".wav", ".opus", ".aac")
+_DURATION_CACHE = Path.home() / ".cache" / "pomodoro" / "track-durations.json"
+
+
+def arc_tracks(directory: Path | str) -> list[Path]:
+    """Audio files of one music dir, or several joined with ``ARC_DIR_SEP``."""
+    dirs = [Path(d) for d in str(directory).split(ARC_DIR_SEP) if d]
+    return sorted(
+        f
+        for d in dirs
+        if d.is_dir()
+        for f in d.iterdir()
+        if f.suffix.lower() in ARC_AUDIO_EXTS
+    )
+
+
+def _probe_duration(track: Path) -> float:
+    """Track length in seconds via ffprobe; 0 if it can't be read."""
+    out = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            str(track),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    try:
+        return float(out)
+    except ValueError:
+        return 0.0
+
+
+def music_secs(tracks: list[Path], limit: float = float("inf")) -> float:
+    """Total length of *tracks* in seconds, stopping once it passes *limit*.
+
+    Durations are cached in ``_DURATION_CACHE`` by path, size and mtime, so
+    only new or changed files are probed.
+    """
+    import json
+
+    try:
+        cache = json.loads(_DURATION_CACHE.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    total = 0.0
+    changed = False
+    for track in tracks:
+        st = track.stat()
+        key = f"{track}:{st.st_size}:{st.st_mtime_ns}"
+        if key not in cache:
+            cache[key] = _probe_duration(track)
+            changed = True
+        total += cache[key]
+        if total > limit:
+            break
+    if changed:
+        try:
+            _DURATION_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            _DURATION_CACHE.write_text(json.dumps(cache))
+        except OSError:
+            pass
+    return total
+
+
+def schedule_audio_secs(schedule: list, continuous_audio: bool) -> float:
+    """Seconds of music a schedule plays: work phases, plus breaks when the
+    audio keeps playing through them."""
+    return sum(
+        work * 60 + EXTRA_WORK_SECS + (brk * 60 if continuous_audio else 0)
+        for work, brk in schedule
+    )
+
+
+def fit_silence_secs(
+    directory: Path | str, audio_secs: float, fallback: int, cycles: int = 1
+) -> int:
+    """Silence before each track so *cycles* passes of the tracks fill the session.
+
+    Spreads the spare time evenly between tracks and leaves about
+    ``AUTO_SILENCE_TAIL_SECS`` of quiet at the end of the session. More cycles
+    mean each pass gets less silence, so the gap shrinks a lot on long
+    presets. When the music is already longer than that, nothing can repeat
+    anyway, so the preset's own *fallback* gap is kept.
+    """
+    tracks = arc_tracks(directory)
+    if not tracks:
+        return fallback
+    cycles = max(1, int(cycles))
+    room = audio_secs - AUTO_SILENCE_TAIL_SECS
+    music = music_secs(tracks, limit=room / cycles)
+    if music * cycles > room:
+        return fallback
+    return int((room - music * cycles) // (len(tracks) * cycles))
+
+
 def build_arc_playlist(
     directory: Path | str = ARC_SOUNDTRACK, silence_secs: int = ARC_SILENCE_SECONDS
 ) -> Path | None:
@@ -84,26 +187,19 @@ def build_arc_playlist(
     import random
     import tempfile
 
-    dirs = [Path(d) for d in str(directory).split(ARC_DIR_SEP) if d]
-    tracks = sorted(
-        f
-        for d in dirs
-        if d.is_dir()
-        for f in d.iterdir()
-        if f.suffix.lower()
-        in (".mp3", ".m4a", ".ogg", ".flac", ".wav", ".opus", ".aac")
-    )
+    tracks = arc_tracks(directory)
     if not tracks:
         return None
 
     random.shuffle(tracks)
-    silence = ensure_silence_mp3(silence_secs)
+    silence = ensure_silence_mp3(silence_secs) if silence_secs > 0 else None
 
     with tempfile.NamedTemporaryFile(mode="w", suffix=".m3u", delete=False) as pl:
         playlist_path = Path(pl.name)
         # M3U format: one path per line
         for track in tracks:
-            pl.write(f"{silence}\n")
+            if silence:
+                pl.write(f"{silence}\n")
             pl.write(f"{track}\n")
 
     return playlist_path
@@ -322,6 +418,12 @@ def start_cliamp(autoplay: bool = True) -> None:
     Launches the daemon if needed, then explicitly loads the lofi playlist.
     Never relies on ``--auto-play`` resume, which would replay whatever
     station was last playing (resume.json).
+
+    cliamp v3 dropped ``load --auto-play`` (an unknown option now makes
+    ``load`` exit without loading): ``load`` always starts playback, so
+    the paused case loads and then pauses. ``load`` returns before the
+    stream connects, so the pause waits until cliamp reports ``playing``
+    (a pause sent earlier is dropped).
     """
     _ensure_cliamp_playlist()
     if not _cliamp_running():
@@ -330,8 +432,24 @@ def start_cliamp(autoplay: bool = True) -> None:
             if _cliamp_running():
                 break
             time.sleep(0.1)
-    flag = " --auto-play" if autoplay else ""
-    run_cliamp(f"cliamp load {CLIAMP_PLAYLIST}{flag}")
+    subprocess.run(
+        ["cliamp", "load", CLIAMP_PLAYLIST],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if not autoplay:
+        for _ in range(50):  # wait up to 5s for the stream to start
+            state = subprocess.run(
+                ["cliamp", "status", "--format", "{state}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.strip()
+            if state == "playing":
+                break
+            time.sleep(0.1)
+        run_cliamp(cliamp_pause)
 
 
 def pause_cliamp() -> None:

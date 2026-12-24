@@ -65,8 +65,10 @@ from pomodoro_lib.state import PomodoroState
 from pomodoro_lib.timer import (
     TimerController,
     fade_arc_volume,
+    fit_silence_secs,
     notify,
     play_bell,
+    schedule_audio_secs,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -1715,7 +1717,13 @@ def _start_preset_session(
     elif multi_dirs or (start_path is not None and start_path.is_dir()):
         arc_mode = True
         audio_only = True
-        silence_secs = preset.silence_secs
+        # Fit the gap between tracks to the phases that will actually run
+        silence_secs = fit_silence_secs(
+            preset.start_dir,
+            schedule_audio_secs(schedule[from_schedule - 1 :], continuous_audio),
+            preset.silence_secs,
+            preset.music_cycles,
+        )
         warm_up_secs = 0
     elif start_path is not None and start_path.is_file():
         arc_mode = False

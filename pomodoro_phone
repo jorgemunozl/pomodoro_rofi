@@ -107,7 +107,12 @@ from pomodoro_lib.constants import (
     STATE_FILE,
 )
 from pomodoro_lib.state import PomodoroState
-from pomodoro_lib.timer import TimerController, notify
+from pomodoro_lib.timer import (
+    TimerController,
+    fit_silence_secs,
+    notify,
+    schedule_audio_secs,
+)
 
 _cmd_runner = CommandRunner(EVENT_COMMANDS)
 
@@ -232,7 +237,12 @@ def _handle_startup_preset(name: str) -> None:
 
     if is_arc:
         arc_mode, audio_only = True, True
-        silence = preset.silence_secs
+        silence = fit_silence_secs(
+            preset.start_dir,
+            schedule_audio_secs(schedule, preset.continuous_audio),
+            preset.silence_secs,
+            preset.music_cycles,
+        )
         warm_up = 0
     elif is_file:
         arc_mode, audio_only = False, True

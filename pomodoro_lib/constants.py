@@ -37,8 +37,11 @@ PUSH_UPS_FILE = SOUNDS_DIR / "push_ups.mp3"
 ARC_SOUNDTRACK = Path.home() / "Videos" / "current-arc"
 ARC_ENERGYZING = ARC_SOUNDTRACK / "energyzing"  # energized subset
 ARC_SADNESS = ARC_SOUNDTRACK / "sadness-medium"  # current-arc sadness subset
-ARC_CLEANING = Path.home() / "Videos" / "workout" / "rollouts" / "cleaning"
 ARC_SILENCE_SECONDS = 240  # seconds of silence between arc tracks
+# Startup presets with a music dir pick their silence between tracks so the
+# playlist plays once, without repeats, ending this many seconds before the
+# session does (timer.fit_silence_secs).
+AUTO_SILENCE_TAIL_SECS = 60
 ARC_STARTUP = 10  # shorter silence for the startup preset
 
 
@@ -58,7 +61,12 @@ class StartupPreset:
     start_dir: str | None = None  # ARC dir, video path, or "lofi" (CLIAMP)
     description: str = ""
     switches: list = field(default_factory=list, kw_only=True)
+    # Fallback gap between tracks, used only when the music is longer than
+    # the session; otherwise the gap is computed (timer.fit_silence_secs).
     silence_secs: int = field(default=ARC_SILENCE_SECONDS, kw_only=True)
+    # How many passes through the music dir fill the session when the gap is
+    # computed; more passes mean shorter silences between tracks.
+    music_cycles: int = field(default=1, kw_only=True)
     commands: dict[str, list] | None = field(default=None, kw_only=True)
     notify_color: str = field(default="default", kw_only=True)
     notify_title: str = field(default="", kw_only=True)
@@ -169,8 +177,6 @@ open_uta = (
 open_terminal_riced = (
     'alacritty -e bash -c "python3 ~/dotfiles/arc/src/start.py 2; exec bash"'
 )
-
-cleaning = "imv -f ~/Videos/clean.jpg"
 
 open_dawn = 'pomodoro --video "dawn_2025_II.mp4"'
 open_mine = 'pomodoro --video "mine_2025_II.webm"'
@@ -386,7 +392,6 @@ COMMANDS: dict[str, str] = {
         "open_zed",
         "open_uta",
         "open_terminal_riced",
-        "cleaning",
         "open_dawn",
         "open_mine",
         "open_shinjuku_2",
@@ -560,15 +565,6 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
         silence_secs=15,
         continuous_audio=True,
     ),
-    "afternoon_bus_spring_thinker": StartupPreset(
-        [
-            ([9, 4], ("leaving uni", "bus task")),
-            ([26, 3], ("read", "phase")),
-            ([12, 4], ("walk to home", "home arrive protocol")),
-        ],
-        str(ARC_SOUNDTRACK),
-        "bus and walking, afternoon, 5:20 from 5:50",
-    ),
     "night_jeff_spring_thinker": StartupPreset(
         [
             ([10, 1], ("greet", "phase")),
@@ -641,6 +637,7 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
         "spring night begin at eight",
         silence_secs=15,
         continuous_audio=True,
+        music_cycles=2,
     ),
 }
 
@@ -682,6 +679,19 @@ STARTUP_PRESETS_REGISTRY: dict[str, StartupPreset] = {
     **HOUR_PRESETS,
 }
 
+# Deprecated presets, kept for reference. Not registered: they can't be run.
+STARTUP_PRESETS_ARCHIVE: dict[str, StartupPreset] = {
+    "afternoon_bus_spring_thinker": StartupPreset(
+        [
+            ([9, 4], ("leaving uni", "bus task")),
+            ([26, 3], ("read", "phase")),
+            ([12, 4], ("walk to home", "home arrive protocol")),
+        ],
+        str(ARC_SOUNDTRACK),
+        "bus and walking, afternoon, 5:20 from 5:50",
+    ),
+}
+
 STARTUP_PRESETS_REGISTRY_RESEARCHY: dict[str, StartupPreset] = {
     "morning_wakeup_winter_researchy": StartupPreset(
         [
@@ -705,11 +715,6 @@ STARTUP_PRESETS_REGISTRY_RESEARCHY: dict[str, StartupPreset] = {
             "afternoon of problem solving from four to six, once each two "
             "days I think that is proper"
         ),
-    ),
-    "cleaning_researchy": StartupPreset(
-        [([25, 0], ("cleaning, washing", ""))],
-        str(ARC_CLEANING),
-        "cleaning",
     ),
 }
 

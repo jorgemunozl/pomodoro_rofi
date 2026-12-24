@@ -108,7 +108,6 @@ Available presets and their music:
 | `noon` | past-arc | post-lunch: polymath, apps, github |
 | `afternoon` | past-arc | 2× 29m problem solving |
 | `night_hardcore` / `night_light` | current-arc / study video | evening routines |
-| `cleaning` | current-arc | 25m cleaning |
 | `test` | — | 12-second phases, quick sanity check |
 
 ## 5. Differences from the desktop
