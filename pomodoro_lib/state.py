@@ -49,6 +49,7 @@ class PomodoroState:
     say_label: bool = False  # announce each phase's label via gtts
     say_dir: str = ""  # cache dir for the preset's label mp3s (SOUNDS_DIR/<preset>)
     preset: str = ""  # startup preset name, empty for non-preset sessions
+    tdh: bool = False  # endless randomized music mode (`pomodoro -tdh`), no timer
 
     @property
     def is_active(self) -> bool:

@@ -43,6 +43,7 @@ ARC_SILENCE_SECONDS = 240  # seconds of silence between arc tracks
 # session does (timer.fit_silence_secs).
 AUTO_SILENCE_TAIL_SECS = 60
 ARC_STARTUP = 10  # shorter silence for the startup preset
+TDH_SILENCE_SECS = 15  # gap between tracks in the endless -tdh mix
 
 
 ARC_DIR_SEP = ":"  # separates several music dirs in one ``start_dir`` string
@@ -113,6 +114,7 @@ EXTRA_WORK_SECS = 2.5  # extra seconds added to every work phase (25:00 → 25:0
 TEST_PHASE_SECS = 7  # phase length in a preset's --test run
 
 PAST_ARC_FILE = Path.home() / "Videos" / "music"
+MUSIC_ENERGYZING = PAST_ARC_FILE / "energyzing"  # consolidated local energyzed music
 
 QUOTES_DIR = Path.home() / "Videos" / "quotes"  # one sub-dir per quote arc
 QUOTES_SILENCE_SECS = 35  # same gap as the quotes tool (~/dotfiles/quotes)
@@ -271,33 +273,19 @@ def _day_command(note: str) -> str:
     )
 
 
-monday = _day_command(
-    "Infinite Thinker Mondays are about assist to classes and talk with Jeff"
-)
+monday = _day_command("Socially Awkward Mondays")
 
-tuesday = _day_command(
-    "Infinite Thinker Tuesdays is for advance the MACE paper and classical mechanics duty"
-)
+tuesday = _day_command("Socially Awkward Tuesdays")
 
-wednesday = _day_command(
-    "Infinite Thinker Wednesdays is about assist to classes and advance MACE paper"
-)
+wednesday = _day_command("Socially Awkward Wednesdays")
 
-thursday = _day_command(
-    "Infinite Thinker Thursdays is about advance MACE paper at the morning and mathematical methods exam"
-)
+thursday = _day_command("Socially Awkward Thursdays")
 
-friday = _day_command(
-    "Infinite Thinker Fridays is about classes morning and modern exam or advance with the thesis, cooking something for tomorrow morning"
-)
+friday = _day_command("Socially Awkward Fridays")
 
-saturday = _day_command(
-    "infinite thinker saturdays i go to the library to advance the paper and prepare ourselves for the sunday at night"
-)
+saturday = _day_command("Socially Awkward Saturdays")
 
-sunday = _day_command(
-    "infinite thinker sundays are about do trivial task try hard and reset the week"
-)
+sunday = _day_command("Socially Awkward Sundays")
 
 _open_week_date = datetime.now().astimezone()
 _iso_year, _iso_week, _ = _open_week_date.isocalendar()
@@ -517,7 +505,7 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
         arc_dirs(ARC_ENERGYZING, ARC_ENERGYZING_PAST),
         "one hour morning, at cec, from seven to eigth",
         silence_secs=15,
-        continuous_audio=True
+        continuous_audio=True,
     ),
     "morning_bus_spring_thinker": StartupPreset(
         [
@@ -637,13 +625,14 @@ STARTUP_PRESETS_SPRING_THINKER: dict[str, StartupPreset] = {
         "spring night begin at eight",
         silence_secs=15,
         continuous_audio=True,
-        music_cycles=2,
+        music_cycles=3,
     ),
 }
 
 
-
-def _music_hour(source: str, label: str, silence_secs: int = ARC_SILENCE_SECONDS) -> StartupPreset:
+def _music_hour(
+    source: str, label: str, silence_secs: int = ARC_SILENCE_SECONDS
+) -> StartupPreset:
     """One hour of music: a single 50-10 pomodoro, building block for chains."""
     return StartupPreset(
         [([50, 10], (label, "break"))],
@@ -663,7 +652,7 @@ HOUR_PRESETS: dict[str, StartupPreset] = {
     ),
     "hour_music_ost": _music_hour(str(PAST_ARC_FILE), "music ost"),
     "hour_music_ost_energyzed": _music_hour(
-        str(ARC_ENERGYZING_PAST), "music ost energyzed", silence_secs=30
+        str(MUSIC_ENERGYZING), "music ost energyzed", silence_secs=30
     ),
     "hour_steven": _music_hour(str(POMO_DIR / "steven.mp3"), "steven"),
     "hour_dr": _music_hour(str(POMO_DIR / "dr.mp3"), "dr"),

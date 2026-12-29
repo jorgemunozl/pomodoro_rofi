@@ -42,6 +42,7 @@ from pomodoro_lib.constants import (
     EXTRA_WORK_SECS,
     INCLUDE_DURATION_FILES,
     MPV_SOCKET,
+    MUSIC_ENERGYZING,
     PAST_ARC_FILE,
     PAUSE_FILE,
     PAUSE_TS,
@@ -53,6 +54,7 @@ from pomodoro_lib.constants import (
     SKIP_RANDOM_FILE,
     SOUNDS_DIR,
     STATE_FILE,
+    TDH_SILENCE_SECS,
     TEST_PHASE_SECS,
     WORK_BELL_PLAYED,
     print_preset_times,
@@ -63,12 +65,18 @@ from pomodoro_lib.rofi import (
 )
 from pomodoro_lib.state import PomodoroState
 from pomodoro_lib.timer import (
+    ARC_AUDIO_EXTS,
     TimerController,
+    arc_tracks,
+    build_track_playlist,
     fade_arc_volume,
     fit_silence_secs,
+    kill_mpv,
+    mpv_alive,
     notify,
     play_bell,
     schedule_audio_secs,
+    start_mpv,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -145,6 +153,8 @@ def _status_line() -> str:
         return ""
 
     state = PomodoroState.load(STATE_FILE)
+    if state.tdh:
+        return "🧠 tdh" if mpv_alive() else ""
     # Effective work length includes the artificial extra seconds, so the
     # countdown displays 25:03 instead of 25:00 at phase start.
     work_total = state.work_min * 60 + EXTRA_WORK_SECS
@@ -2002,6 +2012,98 @@ def _handle_random() -> None:
     notify("🎲 Random pomodoro", "All videos finished!")
 
 
+def _tdh_tracks() -> list[Path]:
+    """Collect every music track from presets, arc folders, and study videos.
+
+    Tracks are deduplicated by filename so the same song in an arc subset and
+    the full soundtrack is only played once per shuffled cycle.
+    """
+    tracks: dict[str, Path] = {}
+
+    def add_track(path: Path) -> None:
+        if path.is_file() and path.suffix.lower() in ARC_AUDIO_EXTS:
+            tracks.setdefault(path.name, path)
+
+    def add_source(source: str | None) -> None:
+        if not source:
+            return
+        for part in str(source).split(ARC_DIR_SEP):
+            p = Path(part)
+            if p.is_dir():
+                for track in arc_tracks(p):
+                    add_track(track)
+            elif p.is_file():
+                if p.suffix.lower() in ARC_AUDIO_EXTS:
+                    add_track(p)
+                elif p.suffix.lower() in (".mp4", ".webm"):
+                    mp3 = p.with_suffix(".mp3")
+                    if mp3.exists():
+                        add_track(mp3)
+
+    # Everything referenced by a startup/hour preset
+    for preset in STARTUP_PRESETS.values():
+        if preset.start_dir != CLIAMP_PLAYLIST:
+            add_source(preset.start_dir)
+    # Past-arc soundtrack and all study-video audio tracks
+    add_source(str(ARC_SOUNDTRACKS_PAST))
+    if POMO_DIR.is_dir():
+        for mp3 in sorted(POMO_DIR.glob("*.mp3")):
+            if mp3.name != "dr_old.mp3":
+                add_track(mp3)
+    return list(tracks.values())
+
+
+def _handle_tdh() -> None:
+    """Endless shuffled music mode (`pomodoro -tdh`): no timer, no breaks."""
+    if STATE_FILE.exists():
+        existing = PomodoroState.load(STATE_FILE)
+        if not existing.tdh:
+            print(
+                "Error: A session is already active. Stop it first.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        kill_mpv()
+        STATE_FILE.unlink(missing_ok=True)
+
+    tracks = _tdh_tracks()
+    if not tracks:
+        print("Error: No music tracks found for -tdh.", file=sys.stderr)
+        sys.exit(1)
+
+    playlist = build_track_playlist(tracks, TDH_SILENCE_SECS)
+    if playlist is None:
+        print("Error: Could not build the -tdh playlist.", file=sys.stderr)
+        sys.exit(1)
+
+    if mpv_alive():
+        kill_mpv()
+    start_mpv(
+        "",
+        audio_only=True,
+        arc_mode=True,
+        silence_secs=TDH_SILENCE_SECS,
+        playlist=playlist,
+    )
+    if not mpv_alive():
+        print("Error: Could not start mpv for -tdh.", file=sys.stderr)
+        sys.exit(1)
+
+    state = PomodoroState(
+        video="",
+        audio_only=True,
+        arc_mode=True,
+        silence_secs=TDH_SILENCE_SECS,
+        tdh=True,
+    )
+    state.save(STATE_FILE)
+    print(
+        f"🧠 TDH endless music: {len(tracks)} tracks shuffled "
+        f"({TDH_SILENCE_SECS}s gaps, no timer, no breaks)"
+    )
+    print("   pomodoro stop  →  stop music")
+
+
 def _handle_log() -> None:
     """Print today's command-execution logs."""
     today_str = time.strftime("%Y-%m-%d")
@@ -2052,6 +2154,8 @@ Commands:
                                     (takes effect immediately, even mid-session)
     pomodoro random                 Play all videos randomly (background)
     pomodoro skip_random            Skip to the next random video
+    pomodoro -tdh                   Endless shuffled music from presets/videos
+                                    (no timer, no breaks; stop with `pomodoro stop`)
     pomodoro start [options]        Start a session with CLI arguments
     pomodoro <preset> [--from N] [--test]
                                     Run a startup preset; --from N starts at the
@@ -2300,6 +2404,8 @@ def _run_subcommand(args: list[str]) -> None:
         _handle_commands(args[1:])
     elif cmd == "random":
         _handle_random()
+    elif cmd in ("tdh", "-tdh", "--tdh"):
+        _handle_tdh()
     elif cmd == "skip_random":
         SKIP_RANDOM_FILE.touch()
     elif cmd in STARTUP_PRESETS:
@@ -2387,11 +2493,11 @@ def _music_choices() -> list[tuple[str, dict]]:
             },
         ),
     ]
-    # Same ~/Videos/music tracks, just shorter gaps
+    # Consolidated energyzed music from the local music/energyzing dir
     choices.append(
         (
             "music-ost-energyzed",
-            {"video": str(PAST_ARC_FILE), "arc_mode": True, "silence_secs": 25},
+            {"video": str(MUSIC_ENERGYZING), "arc_mode": True, "silence_secs": 25},
         )
     )
     # The noon ritual's soundtrack, with the preset's own silence gap
@@ -2516,6 +2622,8 @@ def main() -> None:
             print_preset_times()
         elif args[0] in ("--toggle-sound", "--toogle-sound"):
             _handle_toggle_sound()
+        elif args[0] in ("-tdh", "--tdh"):
+            _handle_tdh()
         # --command <name>  →  run a named command
         elif args[0] in ("--command", "-command"):
             if len(args) < 2:

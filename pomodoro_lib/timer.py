@@ -175,22 +175,17 @@ def fit_silence_secs(
     return int((room - music * cycles) // (len(tracks) * cycles))
 
 
-def build_arc_playlist(
-    directory: Path | str = ARC_SOUNDTRACK, silence_secs: int = ARC_SILENCE_SECONDS
+def build_track_playlist(
+    tracks: list[Path], silence_secs: int = 0
 ) -> Path | None:
-    """Build a shuffled playlist of arc tracks interleaved with silence.
-
-    ``directory`` may hold several dirs joined with ``ARC_DIR_SEP``; their
-    tracks are mixed into one shuffled playlist. Returns a temporary
-    playlist file path, or None if no tracks found.
-    """
+    """Build a shuffled playlist from explicit tracks, interleaved with silence."""
     import random
     import tempfile
 
-    tracks = arc_tracks(directory)
     if not tracks:
         return None
 
+    tracks = list(tracks)
     random.shuffle(tracks)
     silence = ensure_silence_mp3(silence_secs) if silence_secs > 0 else None
 
@@ -203,6 +198,21 @@ def build_arc_playlist(
             pl.write(f"{track}\n")
 
     return playlist_path
+
+
+def build_arc_playlist(
+    directory: Path | str = ARC_SOUNDTRACK, silence_secs: int = ARC_SILENCE_SECONDS
+) -> Path | None:
+    """Build a shuffled playlist of arc tracks interleaved with silence.
+
+    ``directory`` may hold several dirs joined with ``ARC_DIR_SEP``; their
+    tracks are mixed into one shuffled playlist. Returns a temporary
+    playlist file path, or None if no tracks found.
+    """
+    tracks = arc_tracks(directory)
+    if not tracks:
+        return None
+    return build_track_playlist(tracks, silence_secs)
 
 
 def play_finish_sound() -> None:
@@ -492,17 +502,19 @@ def start_mpv(
     silence_secs: int = ARC_SILENCE_SECONDS,
     paused: bool = False,
     loop: bool = True,
+    playlist: Path | None = None,
 ) -> None:
     """Launch mpv with the given video file (or playlist for arc_mode).
 
     ``paused=True`` starts mpv already paused (used when switching music
     during a break or a paused session). ``loop=False`` plays an arc
-    playlist once and lets mpv exit at the end (quotes).
+    playlist once and lets mpv exit at the end (quotes). ``playlist`` supplies
+    a prebuilt playlist instead of building one from an arc directory.
     """
     pause_flag = ["--pause"] if paused else []
     loop_flag = ["--loop-playlist=inf"] if loop else []
-    if arc_mode:
-        pl = build_arc_playlist(Path(video), silence_secs)
+    if arc_mode or playlist is not None:
+        pl = playlist if playlist is not None else build_arc_playlist(Path(video), silence_secs)
         if pl is None:
             return
         proc = subprocess.Popen(
@@ -968,7 +980,7 @@ class TimerController:
         if not STATE_FILE.exists():
             return False
         self.state = PomodoroState.load(STATE_FILE)
-        if not self.state.is_active:
+        if not (self.state.is_active or self.state.tdh):
             return False
         if self.state.cliamp_mode:
             toggle_cliamp()
@@ -1001,6 +1013,8 @@ class TimerController:
             return ""
 
         state = PomodoroState.load(STATE_FILE)
+        if state.tdh:
+            return "🧠 tdh"
         work_total = state.work_min * 60 + EXTRA_WORK_SECS
 
         if PAUSE_FILE.exists():
